@@ -1,0 +1,1640 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Maryam's Bot — AI Assistant</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+<!-- ===================== External libraries (all run in YOUR browser, not on any server) =====================
+     pdf.js      -> extracts text from uploaded PDF files
+     mammoth.js  -> extracts text from uploaded DOCX files
+     tesseract.js-> OCR (reads text out of uploaded images)
+     If your internet is offline these will silently fail to load; the app detects that
+     and shows a friendly error only when you actually try to use that specific feature. -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.0.4/dist/tesseract.min.js"></script>
+
+<style>
+/* ============================================================================
+   MARYAM'S BOT — Design Tokens
+   "Obsidian & Gold" — deep navy-black canvas, hairline gold accents,
+   glass panels, faceted gem wordmark. Built for a premium, unmistakable feel.
+   ============================================================================ */
+:root{
+  --bg-void:#080b12;
+  --bg-void-2:#0b0f18;
+  --sidebar-bg:#070a10;
+  --sidebar-hover:#12161f;
+  --sidebar-active:#161b26;
+  --main-bg:#0a0d15;
+  --panel:#0e1219;
+  --panel-2:#141a24;
+  --bubble-bot:#131822;
+  --border:rgba(201,166,104,0.14);
+  --border-strong:rgba(201,166,104,0.32);
+  --text:#eef1f7;
+  --muted:#8991a6;
+  --gold:#c9a668;
+  --gold-light:#ecd39c;
+  --gold-dim:#8a713f;
+  --gold-grad:linear-gradient(135deg,#f0d9a8 0%,#c9a668 55%,#9c7a3f 100%);
+  --navy-grad:linear-gradient(135deg,#1c2536,#0a0d15);
+  --danger:#e8695a;
+  --success:#3fd6a0;
+  --warn:#e3b34c;
+  --radius:16px;
+  --font-display:'Fraunces',serif;
+  --font-ui:'Plus Jakarta Sans',system-ui,sans-serif;
+  --font-chat:'Plus Jakarta Sans',system-ui,sans-serif;
+  --font-mono:'JetBrains Mono',monospace;
+  --sidebar-w:266px;
+  --shadow-lift:0 24px 70px rgba(0,0,0,0.55);
+  --shadow-soft:0 10px 30px rgba(0,0,0,0.35);
+}
+body.light{
+  --bg-void:#f8f6f1;
+  --bg-void-2:#f2efe8;
+  --sidebar-bg:#f3f0e9;
+  --sidebar-hover:#eae5d9;
+  --sidebar-active:#e3ddcd;
+  --main-bg:#faf8f3;
+  --panel:#ffffff;
+  --panel-2:#f4f1ea;
+  --bubble-bot:#f2efe7;
+  --border:rgba(120,90,30,0.14);
+  --border-strong:rgba(120,90,30,0.32);
+  --text:#1c2130;
+  --muted:#6b7182;
+  --gold:#a9822f;
+  --gold-light:#8c6a24;
+  --gold-dim:#c9a668;
+  --gold-grad:linear-gradient(135deg,#caa768,#a9822f 55%,#82611f 100%);
+  --navy-grad:linear-gradient(135deg,#e7e1d3,#f8f6f1);
+  --danger:#c94a3c;
+  --success:#1f9d72;
+  --warn:#b3821f;
+  --shadow-lift:0 24px 70px rgba(60,50,20,0.14);
+  --shadow-soft:0 10px 30px rgba(60,50,20,0.10);
+}
+
+*{box-sizing:border-box; margin:0; padding:0;}
+html,body{height:100%;}
+body{
+  font-family:var(--font-ui);
+  background:var(--main-bg);
+  color:var(--text);
+  overflow:hidden;
+  transition:background .35s ease, color .35s ease;
+  position:relative;
+  -webkit-font-smoothing:antialiased;
+}
+button{font-family:inherit;}
+textarea, input, select{font-family:inherit;}
+svg{display:block;}
+
+/* ---------------- Ambient background: dot grid + drifting gold/navy orbs ---------------- */
+.ambient{ position:fixed; inset:0; z-index:0; pointer-events:none; overflow:hidden; }
+.ambient::before{
+  content:''; position:absolute; inset:0;
+  background-image:radial-gradient(rgba(201,166,104,0.16) 1px, transparent 1px);
+  background-size:26px 26px;
+  opacity:.35;
+  mask-image:radial-gradient(ellipse 80% 60% at 50% 20%, #000 40%, transparent 90%);
+}
+body.light .ambient::before{ background-image:radial-gradient(rgba(120,90,30,0.14) 1px, transparent 1px); }
+.orb{ position:absolute; border-radius:50%; filter:blur(70px); opacity:.35; animation:drift 26s ease-in-out infinite alternate; }
+.orb.orb-gold{ width:420px; height:420px; top:-140px; right:-80px; background:radial-gradient(circle at 30% 30%, #e8cd94, transparent 70%); }
+.orb.orb-navy{ width:520px; height:520px; bottom:-220px; left:10%; background:radial-gradient(circle at 40% 40%, #3a4c78, transparent 70%); animation-delay:-9s; }
+@keyframes drift{ from{ transform:translate(0,0) scale(1);} to{ transform:translate(40px,-30px) scale(1.08);} }
+
+.app-shell{ display:flex; height:100vh; width:100vw; position:relative; z-index:1; }
+
+/* ============================ SIDEBAR ============================ */
+.sidebar{
+  width:var(--sidebar-w); min-width:var(--sidebar-w);
+  background:var(--sidebar-bg); border-right:1px solid var(--border);
+  display:flex; flex-direction:column;
+  transition:transform .3s ease, background .3s ease;
+  z-index:100;
+}
+.sidebar-header{ padding:18px 16px 14px; border-bottom:1px solid var(--border); }
+.brand-mark{ display:flex; align-items:center; gap:10px; margin-bottom:16px; }
+.brand-gem{ width:30px; height:30px; border-radius:9px; background:var(--gold-grad); display:flex; align-items:center; justify-content:center; box-shadow:0 0 18px rgba(201,166,104,0.35); flex-shrink:0; }
+.brand-gem svg{ width:16px; height:16px; fill:var(--bg-void); stroke:none; }
+.brand-mark .bm-text{ font-family:var(--font-display); font-weight:600; font-size:15.5px; letter-spacing:.2px; }
+.new-chat-btn{
+  width:100%; display:flex; align-items:center; justify-content:center; gap:9px;
+  padding:11px 14px; border-radius:12px; border:1px solid var(--border-strong);
+  background:transparent; color:var(--text); font-size:13.5px; font-weight:600;
+  cursor:pointer; transition:all .25s ease; letter-spacing:.2px;
+}
+.new-chat-btn:hover{ background:var(--sidebar-hover); border-color:var(--gold); box-shadow:0 0 0 1px var(--gold) inset, 0 8px 24px rgba(201,166,104,0.12); }
+.new-chat-btn svg{ width:15px; height:15px; stroke:var(--gold-light); stroke-width:2; fill:none; }
+.chat-list{ flex:1; overflow-y:auto; padding:12px 8px; display:flex; flex-direction:column; gap:3px; }
+.chat-list::-webkit-scrollbar{width:5px;}
+.chat-list::-webkit-scrollbar-thumb{background:var(--border-strong); border-radius:10px;}
+.chat-list-empty{ color:var(--muted); font-size:12.5px; text-align:center; padding:30px 14px; line-height:1.7; }
+.chat-item{
+  position:relative; display:flex; align-items:center; gap:9px;
+  padding:10px 11px; border-radius:11px; cursor:pointer; transition:background .18s ease;
+}
+.chat-item:hover{background:var(--sidebar-hover);}
+.chat-item.active{ background:var(--sidebar-active); box-shadow:inset 2px 0 0 var(--gold); }
+.chat-item-icon{ flex-shrink:0; opacity:.6; display:flex; }
+.chat-item-icon svg{ width:14px; height:14px; stroke:currentColor; fill:none; stroke-width:1.75; }
+.chat-item.active .chat-item-icon{ opacity:1; color:var(--gold); }
+.chat-item-text{ flex:1; min-width:0; }
+.chat-item-title{
+  font-size:13px; font-weight:500; white-space:nowrap;
+  overflow:hidden; text-overflow:ellipsis; color:var(--text);
+}
+.chat-item-title-input{
+  width:100%; background:var(--panel-2); border:1px solid var(--gold); border-radius:6px;
+  color:var(--text); font-size:13px; font-weight:500; padding:2px 6px; outline:none;
+}
+.chat-item-date{ font-size:10.5px; color:var(--muted); margin-top:2px; font-family:var(--font-mono); }
+
+/* -------- chat row hover actions: edit / copy / delete -------- */
+.chat-item-actions{ display:flex; align-items:center; gap:4px; flex-shrink:0; }
+.chat-action-btn{
+  opacity:0; width:26px; height:26px; border-radius:7px; border:none;
+  background:transparent; color:var(--muted); cursor:pointer;
+  flex-shrink:0; display:flex; align-items:center; justify-content:center; transition:all .15s ease;
+}
+.chat-action-btn svg{ width:13px; height:13px; stroke:currentColor; fill:none; stroke-width:1.75; }
+.chat-item:hover .chat-action-btn{opacity:1;}
+.chat-action-btn:hover{background:var(--sidebar-hover); color:var(--gold-light);}
+.chat-action-btn.chat-delete-btn:hover{background:var(--danger); color:#fff;}
+
+.sidebar-footer{
+  padding:13px 16px; border-top:1px solid var(--border);
+  font-size:10.5px; color:var(--muted); font-family:var(--font-mono); text-align:center; letter-spacing:.3px;
+}
+.sidebar-backdrop{ display:none; position:fixed; inset:0; background:rgba(0,0,0,0.55); z-index:90; backdrop-filter:blur(2px); }
+
+/* ============================ MAIN AREA ============================ */
+.main{ flex:1; display:flex; flex-direction:column; min-width:0; background:transparent; }
+header{
+  display:flex; align-items:center; justify-content:space-between;
+  padding:14px 20px; border-bottom:1px solid var(--border);
+  background:color-mix(in srgb, var(--panel) 70%, transparent);
+  backdrop-filter:blur(14px);
+  gap:10px; flex-wrap:wrap;
+}
+.header-left{display:flex; align-items:center; gap:13px; min-width:0;}
+.hamburger{
+  display:none; width:36px; height:36px; border-radius:10px;
+  border:1px solid var(--border); background:transparent; color:var(--text);
+  cursor:pointer; flex-shrink:0; align-items:center; justify-content:center;
+}
+.hamburger svg{ width:16px; height:16px; stroke:currentColor; fill:none; stroke-width:1.75; }
+.brand-info h1{ font-family:var(--font-display); font-size:16.5px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; letter-spacing:.2px; }
+.brand-info span{
+  font-size:11px; color:var(--muted); font-family:var(--font-mono);
+  display:flex; align-items:center; gap:6px; margin-top:2px;
+}
+.status-dot{
+  width:6px; height:6px; border-radius:50%; background:var(--success);
+  box-shadow:0 0 8px var(--success); animation:pulse-dot 2.4s infinite;
+}
+@keyframes pulse-dot{0%,100%{opacity:1;} 50%{opacity:.35;}}
+.header-actions{display:flex; gap:6px; flex-shrink:0; flex-wrap:wrap;}
+.icon-btn{
+  width:37px; height:37px; border-radius:10px; background:transparent;
+  border:1px solid var(--border); color:var(--text); cursor:pointer;
+  display:flex; align-items:center; justify-content:center; transition:all .25s ease;
+  position:relative;
+}
+.icon-btn svg{ width:16px; height:16px; stroke:currentColor; fill:none; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; }
+.icon-btn:hover{ border-color:var(--gold); color:var(--gold-light); transform:translateY(-1px); box-shadow:0 6px 18px rgba(201,166,104,0.16); }
+
+/* ---------------- Chat area ---------------- */
+.chat-wrap{
+  flex:1; overflow-y:auto; padding:28px 20px 12px 20px;
+  display:flex; flex-direction:column; gap:18px; scroll-behavior:smooth; font-family:var(--font-chat);
+}
+.chat-wrap::-webkit-scrollbar{width:6px;}
+.chat-wrap::-webkit-scrollbar-thumb{background:var(--border-strong); border-radius:10px;}
+.chat-inner{max-width:780px; width:100%; margin:0 auto; display:flex; flex-direction:column; gap:18px;}
+
+.msg{display:flex; gap:12px; max-width:82%; animation:rise .35s cubic-bezier(.2,.8,.2,1);}
+@keyframes rise{from{opacity:0; transform:translateY(10px);} to{opacity:1; transform:translateY(0);}}
+.msg.user{align-self:flex-end; flex-direction:row-reverse;}
+.msg.bot{align-self:flex-start;}
+.avatar{
+  width:32px; height:32px; border-radius:10px; flex-shrink:0;
+  display:flex; align-items:center; justify-content:center;
+}
+.msg.bot .avatar{ background:var(--gold-grad); color:var(--bg-void); box-shadow:0 0 16px rgba(201,166,104,0.28); }
+.msg.bot .avatar svg{ width:16px; height:16px; fill:currentColor; stroke:none; }
+.msg.user .avatar{ background:var(--panel-2); border:1px solid var(--border); color:var(--text); }
+.msg.user .avatar svg{ width:15px; height:15px; stroke:currentColor; fill:none; stroke-width:1.75; }
+.avatar.thinking{animation:ring-pulse 1.2s infinite;}
+@keyframes ring-pulse{
+  0%,100%{box-shadow:0 0 12px rgba(201,166,104,0.25);}
+  50%{box-shadow:0 0 22px rgba(201,166,104,0.65);}
+}
+.bubble-wrap{ position:relative; min-width:0; }
+.bubble{
+  padding:12px 16px; border-radius:16px; font-size:14.5px; line-height:1.65;
+  word-wrap:break-word; white-space:pre-wrap;
+}
+.msg.bot .bubble{ background:var(--bubble-bot); border:1px solid var(--border); border-top-left-radius:5px; padding-bottom:16px; }
+.msg.user .bubble{ background:var(--gold-grad); color:#161200; font-weight:500; border-top-right-radius:5px; }
+.bubble code{ font-family:var(--font-mono); background:rgba(0,0,0,0.28); padding:1.5px 6px; border-radius:5px; font-size:12.5px; }
+.msg.user .bubble code{ background:rgba(0,0,0,0.18); }
+.bubble table{ border-collapse:collapse; margin:8px 0; font-size:13px; width:100%; }
+.bubble th, .bubble td{ border:1px solid var(--border); padding:6px 10px; text-align:left; }
+.bubble th{ background:rgba(201,166,104,0.10); }
+.msg-meta{ font-family:var(--font-mono); font-size:10px; color:var(--muted); margin-top:5px; opacity:.75; }
+
+/* -------- copy button on bot message bubbles -------- */
+.msg-copy-btn{
+  position:absolute;
+  bottom:4px;
+  right:4px;
+  width:24px;
+  height:24px;
+  border-radius:6px;
+  border:1px solid var(--border);
+  background:var(--bubble-bot);
+  color:var(--muted);
+  cursor:pointer;
+  opacity:0;
+  transition:all 0.2s ease;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+}
+.msg-copy-btn svg{ width:12px; height:12px; stroke:currentColor; fill:none; stroke-width:1.75; }
+.msg.bot:hover .msg-copy-btn { opacity:1; }
+.msg-copy-btn:hover { background:var(--gold-dim); color:#fff; border-color:var(--gold); }
+
+.typing-dots{display:flex; gap:4px; padding:4px 2px;}
+.typing-dots span{ width:6px; height:6px; border-radius:50%; background:var(--gold); animation:bounce 1.3s infinite; }
+.typing-dots span:nth-child(2){animation-delay:.15s;}
+.typing-dots span:nth-child(3){animation-delay:.3s;}
+@keyframes bounce{0%,60%,100%{transform:translateY(0); opacity:.4;} 30%{transform:translateY(-5px); opacity:1;}}
+.typing-label{ font-size:11px; color:var(--muted); margin-bottom:6px; font-family:var(--font-mono); transition:opacity .2s ease; }
+
+/* empty state */
+.empty-state{
+  flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center;
+  text-align:center; color:var(--muted); gap:11px; padding:20px; max-width:640px; margin:0 auto;
+}
+.empty-state .logo{
+  width:60px; height:60px; border-radius:18px; background:var(--gold-grad);
+  display:flex; align-items:center; justify-content:center;
+  box-shadow:0 0 40px rgba(201,166,104,0.32); margin-bottom:6px;
+}
+.empty-state .logo svg{ width:28px; height:28px; fill:var(--bg-void); stroke:none; }
+.empty-state h2{font-family:var(--font-display); font-size:22px; font-weight:600; color:var(--text); letter-spacing:.2px;}
+.empty-state p{font-size:13.5px; max-width:420px; line-height:1.6;}
+.suggestions{display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-top:18px;}
+.chip{
+  padding:9px 16px; border-radius:100px; background:var(--panel);
+  border:1px solid var(--border); font-size:12.5px; cursor:pointer;
+  transition:all .25s ease; color:var(--text);
+}
+.chip:hover{border-color:var(--gold); color:var(--gold-light); transform:translateY(-2px); box-shadow:0 8px 20px rgba(201,166,104,0.12);}
+
+/* ---------------- Input bar ---------------- */
+.input-area{ padding:12px 20px 18px 20px; background:transparent; }
+.input-bar{
+  max-width:780px; margin:0 auto; padding:9px; border-radius:18px;
+  background:color-mix(in srgb, var(--panel) 85%, transparent);
+  backdrop-filter:blur(14px);
+  border:1px solid var(--border);
+  display:flex; align-items:flex-end; gap:6px; transition:border-color .25s ease, box-shadow .25s ease;
+}
+.input-bar:focus-within{border-color:var(--gold); box-shadow:0 0 0 3px rgba(201,166,104,0.10);}
+#userInput{
+  flex:1; background:transparent; border:none; outline:none; resize:none;
+  color:var(--text); font-family:var(--font-chat); font-size:14.5px;
+  max-height:130px; padding:10px 7px; line-height:1.5;
+}
+#userInput::placeholder{color:var(--muted);}
+.mic-btn, .send-btn, .attach-btn, .search-btn{
+  width:39px; height:39px; border-radius:12px; border:none; cursor:pointer;
+  display:flex; align-items:center; justify-content:center; flex-shrink:0;
+  transition:all .25s ease;
+}
+.mic-btn svg, .attach-btn svg, .search-btn svg{ width:16px; height:16px; stroke:currentColor; fill:none; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; }
+.mic-btn, .attach-btn, .search-btn{ background:transparent; border:1px solid var(--border); color:var(--text); }
+.mic-btn:hover, .attach-btn:hover, .search-btn:hover{border-color:var(--gold); color:var(--gold-light);}
+.mic-btn.listening{
+  background:var(--danger); color:#fff; border-color:var(--danger); animation:mic-pulse 1.1s infinite;
+}
+@keyframes mic-pulse{
+  0%,100%{box-shadow:0 0 0 0 rgba(232,105,90,0.5);} 50%{box-shadow:0 0 0 9px rgba(232,105,90,0);}
+}
+.send-btn{ background:var(--gold-grad); color:var(--bg-void); }
+.send-btn svg{ width:16px; height:16px; fill:currentColor; stroke:none; }
+.send-btn:hover{transform:scale(1.07); box-shadow:0 8px 22px rgba(201,166,104,0.35);}
+.send-btn:disabled{opacity:.4; cursor:not-allowed; transform:none; box-shadow:none;}
+.input-hint{ text-align:center; font-size:11px; color:var(--muted); margin-top:9px; letter-spacing:.1px; }
+.file-preview{
+  max-width:780px; margin:0 auto 8px auto; display:none;
+  align-items:center; gap:9px; background:var(--panel-2); border:1px solid var(--border);
+  border-radius:11px; padding:9px 13px; font-size:12.5px; color:var(--text);
+}
+.file-preview.show{display:flex;}
+.file-preview .fp-icon{ display:flex; color:var(--gold); flex-shrink:0; }
+.file-preview .fp-icon svg{ width:15px; height:15px; stroke:currentColor; fill:none; stroke-width:1.75; }
+.file-preview button{
+  margin-left:auto; background:none; border:none; color:var(--muted); cursor:pointer; display:flex;
+}
+.file-preview button svg{ width:14px; height:14px; stroke:currentColor; fill:none; stroke-width:1.75; }
+.file-preview button:hover{ color:var(--danger); }
+
+/* toast */
+.toast{
+  position:fixed; bottom:26px; left:50%; transform:translateX(-50%) translateY(20px);
+  background:color-mix(in srgb, var(--panel) 92%, transparent); border:1px solid var(--border-strong);
+  backdrop-filter:blur(10px);
+  padding:12px 22px; border-radius:100px;
+  font-size:13px; opacity:0; pointer-events:none; transition:all .4s cubic-bezier(.2,.8,.2,1); z-index:400;
+  box-shadow:0 14px 34px rgba(0,0,0,0.4); max-width:90vw; text-align:center;
+}
+.toast.show{opacity:1; transform:translateX(-50%) translateY(0);}
+
+/* ---------------- Modals (Feature grid + Memory settings) ---------------- */
+.modal-backdrop{
+  display:none; position:fixed; inset:0; background:rgba(3,5,9,0.65); z-index:300;
+  align-items:center; justify-content:center; padding:20px; backdrop-filter:blur(4px);
+}
+.modal-backdrop.show{display:flex;}
+.modal{
+  background:color-mix(in srgb, var(--panel) 96%, transparent); border:1px solid var(--border-strong); border-radius:20px;
+  max-width:640px; width:100%; max-height:82vh; overflow-y:auto; padding:24px;
+  box-shadow:var(--shadow-lift);
+}
+.modal h3{font-family:var(--font-display); font-size:19px; font-weight:600; margin-bottom:4px; display:flex; align-items:center; gap:9px;}
+.modal h3 svg{ width:19px; height:19px; stroke:var(--gold); fill:none; stroke-width:1.75; }
+.modal .modal-sub{font-size:12.5px; color:var(--muted); margin-bottom:18px; line-height:1.6;}
+.modal-close{
+  float:right; width:32px; height:32px; border-radius:9px; border:1px solid var(--border);
+  background:transparent; color:var(--text); cursor:pointer; display:flex; align-items:center; justify-content:center;
+}
+.modal-close svg{ width:14px; height:14px; stroke:currentColor; fill:none; stroke-width:1.75; }
+.modal-close:hover{ border-color:var(--danger); color:var(--danger); }
+.feature-grid{
+  display:grid; grid-template-columns:repeat(auto-fill, minmax(144px,1fr)); gap:11px; margin-top:12px;
+}
+.feature-card{
+  display:flex; flex-direction:column; align-items:flex-start; gap:9px;
+  padding:15px 13px; border-radius:14px; border:1px solid var(--border);
+  background:var(--panel-2); cursor:pointer; transition:all .25s ease; text-align:left;
+  position:relative; overflow:hidden;
+}
+.feature-card::before{
+  content:''; position:absolute; inset:0; opacity:0; transition:opacity .3s ease;
+  background:linear-gradient(135deg, rgba(201,166,104,0.14), transparent 60%);
+}
+.feature-card:hover{ border-color:var(--gold); transform:translateY(-3px); box-shadow:0 12px 28px rgba(201,166,104,0.14); }
+.feature-card:hover::before{ opacity:1; }
+.feature-card .fi{ color:var(--gold); display:flex; }
+.feature-card .fi svg{ width:20px; height:20px; stroke:currentColor; fill:none; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+.feature-card .ft{font-size:12.5px; font-weight:700; letter-spacing:.1px;}
+.feature-card .fd{font-size:10.5px; color:var(--muted); line-height:1.4;}
+
+.settings-field{margin-bottom:15px;}
+.settings-field label{font-size:12px; font-weight:700; display:block; margin-bottom:7px; color:var(--muted); letter-spacing:.3px; text-transform:uppercase;}
+.settings-field input, .settings-field select{
+  width:100%; padding:11px 13px; border-radius:10px; border:1px solid var(--border);
+  background:var(--panel-2); color:var(--text); font-size:13.5px; outline:none; transition:border-color .2s ease;
+}
+.settings-field input:focus, .settings-field select:focus{border-color:var(--gold);}
+.settings-actions{display:flex; gap:9px; margin-top:8px;}
+.btn-primary, .btn-secondary{
+  flex:1; padding:11px 14px; border-radius:11px; border:none; cursor:pointer;
+  font-size:13px; font-weight:700; transition:all .25s ease; letter-spacing:.1px;
+}
+.btn-primary{background:var(--gold-grad); color:var(--bg-void);}
+.btn-primary:hover{transform:translateY(-1px); box-shadow:0 10px 24px rgba(201,166,104,0.3);}
+.btn-secondary{background:transparent; border:1px solid var(--border); color:var(--text);}
+.btn-secondary:hover{border-color:var(--danger); color:var(--danger);}
+
+/* confetti / matrix easter eggs */
+#confettiCanvas{position:fixed; inset:0; z-index:500; pointer-events:none;}
+#matrixCanvas{position:fixed; inset:0; z-index:490; pointer-events:none; opacity:0; transition:opacity .4s ease;}
+#matrixCanvas.active{opacity:.85;}
+/* ============================ PRELOADER ============================ */
+#preloader {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: var(--bg-void);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 20px;
+  transition: opacity 0.6s ease, visibility 0.6s ease;
+}
+
+#preloader.hidden {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.preloader-gem {
+  width: 50px;
+  height: 50px;
+  border-radius: 14px;
+  background: var(--gold-grad);
+  animation: preloaderPulse 1.5s ease-in-out infinite;
+  box-shadow: 0 0 30px rgba(201, 166, 104, 0.5);
+}
+
+@keyframes preloaderPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.2); opacity: 0.6; }
+}
+
+.preloader-text {
+  font-family: var(--font-display);
+  font-size: 14px;
+  color: var(--gold);
+  letter-spacing: 2px;
+  animation: preloaderFade 1.5s ease-in-out infinite;
+}
+
+@keyframes preloaderFade {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+/* ============================ RESPONSIVE ============================ */
+@media (max-width:860px){
+  .sidebar{ position:fixed; top:0; left:0; height:100vh; transform:translateX(-100%); }
+  .sidebar.open{transform:translateX(0);}
+  .sidebar-backdrop.show{display:block;}
+  .hamburger{display:flex;}
+  .msg{max-width:90%;}
+  .brand-info span{display:none;}
+  .feature-grid{grid-template-columns:repeat(auto-fill, minmax(122px,1fr));}
+  .orb{ opacity:.2; }
+  .chat-action-btn{ opacity:1; width:30px; height:30px; }
+  .msg-copy-btn{ opacity:1; }
+}
+</style>
+</head>
+<body>
+<!-- ============================ PRELOADER ============================ -->
+<div id="preloader">
+  <div class="preloader-gem"></div>
+  <div class="preloader-text">MARYAM'S BOT</div>
+</div>
+<div class="ambient"><div class="orb orb-gold"></div><div class="orb orb-navy"></div></div>
+<canvas id="matrixCanvas"></canvas>
+<canvas id="confettiCanvas"></canvas>
+
+<!-- Hidden file inputs -->
+<input type="file" id="fileInputDoc" accept=".txt,.pdf,.docx" style="display:none;">
+<input type="file" id="fileInputImage" accept="image/*" style="display:none;">
+
+<div class="app-shell">
+
+  <!-- ============================ SIDEBAR ============================ -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <div class="brand-mark">
+        <div class="brand-gem"><svg viewBox="0 0 24 24"><path d="M12 2 21 9 12 22 3 9Z"/></svg></div>
+        <span class="bm-text">Maryam's Bot</span>
+      </div>
+      <button class="new-chat-btn" id="newChatBtn">
+        <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        New Chat
+      </button>
+    </div>
+    <div class="chat-list" id="chatList"></div>
+    <div class="sidebar-footer">MARYAM'S BOT · LOCAL OLLAMA</div>
+  </aside>
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
+  <!-- ============================ MAIN ============================ -->
+  <main class="main">
+    <header>
+      <div class="header-left">
+        <button class="hamburger" id="hamburgerBtn"><svg viewBox="0 0 24 24"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg></button>
+        <div class="brand-info">
+          <h1 id="chatTitleHeader">Maryam's Bot</h1>
+          <span><i class="status-dot"></i>gemma2:2b · Online</span>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button class="icon-btn" id="featureMenuBtn" title="All 20 features"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></button>
+        <button class="icon-btn" id="memoryBtn" title="Memory & preferences"><svg viewBox="0 0 24 24"><path d="M12 3 13.8 9.2 20 11 13.8 12.8 12 19 10.2 12.8 4 11 10.2 9.2Z"/></svg></button>
+        <button class="icon-btn" id="themeToggle" title="Toggle theme"><svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5Z"/></svg></button>
+        <button class="icon-btn" id="downloadBtn" title="Download chat as .txt"><svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 19h16"/></svg></button>
+        <button class="icon-btn" id="deleteChatBtn" title="Delete current chat"><svg viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg></button>
+      </div>
+    </header>
+
+    <div class="chat-wrap" id="chatWrap">
+      <div class="chat-inner" id="chatInner">
+        <div class="empty-state" id="emptyState">
+          <div class="logo"><svg viewBox="0 0 24 24"><path d="M12 2 21 9 12 22 3 9Z"/></svg></div>
+          <h2>Kya haal hai! Main Maryam's Bot hoon</h2>
+          <p>Chat, translate, code, cook, plan trips, solve math, summarize files aur bahut kuch — sab ek jagah. Tap the grid icon above to see all 20 things I can do.</p>
+          <div class="suggestions">
+            <div class="chip" data-msg="Recipe for biryani">Recipe for biryani</div>
+            <div class="chip" data-msg="Explain photosynthesis">Explain photosynthesis</div>
+            <div class="chip" data-msg="Write an essay on AI">Write an essay on AI</div>
+            <div class="chip" data-msg="Math: 2x+5=15">Math: 2x+5=15</div>
+            <div class="chip" data-msg="Plan a trip to Lahore">Plan a trip to Lahore</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="input-area">
+      <div class="file-preview" id="filePreview">
+        <span class="fp-icon"><svg viewBox="0 0 24 24"><path d="M6 2h9l5 5v15H6Z"/><line x1="9" y1="13" x2="16" y2="13"/><line x1="9" y1="17" x2="16" y2="17"/></svg></span>
+        <span id="filePreviewText">file.txt attached</span>
+        <button id="filePreviewRemove" title="Remove"><svg viewBox="0 0 24 24"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
+      </div>
+      <div class="input-bar">
+        <button class="attach-btn" id="attachBtn" title="Upload file / image"><svg viewBox="0 0 24 24"><path d="M17 7.5 9.5 15a3 3 0 1 0 4.2 4.2l7-7a5 5 0 1 0-7.1-7.1l-7 7a1 1 0 0 0 1.4 1.4l7-7"/></svg></button>
+        <textarea id="userInput" rows="1" placeholder="Apna message likho... (Hinglish chalega!)"></textarea>
+        <button class="search-btn" id="searchBtn" title="Search the web"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><line x1="15.5" y1="15.5" x2="21" y2="21"/></svg></button>
+        <button class="mic-btn" id="micBtn" title="Voice input"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg></button>
+        <button class="send-btn" id="sendBtn" title="Send"><svg viewBox="0 0 24 24"><path d="M4 12 20 4 13 20 11 13 4 12Z"/></svg></button>
+      </div>
+      <div class="input-hint">Enter to send · Shift+Enter for new line · attach files/images · search the web</div>
+    </div>
+  </main>
+
+</div>
+
+<div class="toast" id="toast"></div>
+
+<!-- ============================ FEATURE GRID MODAL ============================ -->
+<div class="modal-backdrop" id="featureModalBackdrop">
+  <div class="modal">
+    <button class="modal-close" id="featureModalClose"><svg viewBox="0 0 24 24"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
+    <h3><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>20 Things I Can Help With</h3>
+    <p class="modal-sub">Tap any card — it drops a starter prompt into the input box (or opens the tool directly).</p>
+    <div class="feature-grid" id="featureGrid"></div>
+  </div>
+</div>
+
+<!-- ============================ MEMORY / SETTINGS MODAL ============================ -->
+<div class="modal-backdrop" id="memoryModalBackdrop">
+  <div class="modal">
+    <button class="modal-close" id="memoryModalClose"><svg viewBox="0 0 24 24"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
+    <h3><svg viewBox="0 0 24 24"><path d="M12 3 13.8 9.2 20 11 13.8 12.8 12 19 10.2 12.8 4 11 10.2 9.2Z"/></svg>Memory & Preferences</h3>
+    <p class="modal-sub">Ye info localStorage mein save hoti hai aur har message ke saath bot ko context ke roop mein bheji jaati hai.</p>
+    <div class="settings-field">
+      <label>Your name</label>
+      <input type="text" id="memName" placeholder="e.g. Sadia">
+    </div>
+    <div class="settings-field">
+      <label>Preferred language</label>
+      <select id="memLanguage">
+        <option value="Hinglish">Hinglish (Roman Urdu + English)</option>
+        <option value="English">English</option>
+        <option value="Urdu">Urdu</option>
+        <option value="Hindi">Hindi</option>
+        <option value="Arabic">Arabic</option>
+      </select>
+    </div>
+    <div class="settings-field">
+      <label>Interests (comma separated)</label>
+      <input type="text" id="memInterests" placeholder="e.g. coding, cricket, cooking">
+    </div>
+    <div class="settings-actions">
+      <button class="btn-primary" id="memorySaveBtn">Save</button>
+      <button class="btn-secondary" id="memoryClearBtn">Clear Memory</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ==========================================================================
+   MARYAM'S BOT — Frontend logic
+   Sections:
+   0. Icon library                7. File upload (txt/pdf/docx) + OCR (image)
+   1. Data model & storage        8. Web search (DuckDuckGo JSONP)
+   2. Sidebar / chat management   9. Feature grid + Memory modal
+   3. Theme + mobile sidebar     10. Easter eggs
+   4. Message rendering
+   5. Voice input
+   6. Sending messages + context injection (timeout/retry handling)
+   ========================================================================== */
+
+// ------------------------------ 0. Icon library ---------------------------------
+// Small inline SVG glyphs (stroke-based, 24x24 viewBox) used anywhere icons are
+// generated dynamically from JS (avatars, sidebar chat rows, feature grid).
+const ICONS = {
+  messageCircle: '<svg viewBox="0 0 24 24"><path d="M4 5h16v10H9l-4 4V5Z"/></svg>',
+  trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>',
+  edit: '<svg viewBox="0 0 24 24"><path d="M3 21l4-1 11-11-3-3L4 17Z"/><path d="M14 6l3 3"/></svg>',
+  copy: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V4a1 1 0 0 1 1-1h11"/></svg>',
+  user: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4.5 5-6 8-6s6.5 1.5 8 6"/></svg>',
+  gem: '<svg viewBox="0 0 24 24"><path d="M12 2 21 9 12 22 3 9Z"/></svg>',
+  sun: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/><line x1="4.9" y1="4.9" x2="7" y2="7"/><line x1="17" y1="17" x2="19.1" y2="19.1"/><line x1="4.9" y1="19.1" x2="7" y2="17"/><line x1="17" y1="7" x2="19.1" y2="4.9"/></svg>',
+  moon: '<svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5Z"/></svg>',
+  plus: '<svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
+  clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>',
+  search: '<svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><line x1="15.5" y1="15.5" x2="21" y2="21"/></svg>',
+  spark: '<svg viewBox="0 0 24 24"><path d="M12 3 13.8 9.2 20 11 13.8 12.8 12 19 10.2 12.8 4 11 10.2 9.2Z"/></svg>',
+  folder: '<svg viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3Z"/></svg>',
+  scan: '<svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7 10 4h4l2 3"/><circle cx="12" cy="13" r="3.5"/></svg>',
+  palette: '<svg viewBox="0 0 24 24"><circle cx="8.5" cy="10" r="1.1"/><circle cx="12" cy="7.5" r="1.1"/><circle cx="15.5" cy="10" r="1.1"/><path d="M12 21a4 4 0 0 1-4-4c0-1 .5-1.5 1.3-2 .8-.5 1-1 .7-1.8-.4-1-1.5-1.2-2-2.2A9 9 0 1 1 12 21Z"/></svg>',
+  penLine: '<svg viewBox="0 0 24 24"><path d="M3 21l4-1 11-11-3-3L4 17Z"/><path d="M14 6l3 3"/></svg>',
+  languages: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15 15 0 0 1 0 18"/><path d="M12 3a15 15 0 0 0 0 18"/></svg>',
+  bookOpen: '<svg viewBox="0 0 24 24"><path d="M4 5c3-1.3 6-1.3 8 0v14c-2-1.3-5-1.3-8 0Z"/><path d="M20 5c-3-1.3-6-1.3-8 0v14c2-1.3 5-1.3 8 0Z"/></svg>',
+  calculator: '<svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><line x1="8" y1="7" x2="16" y2="7"/><circle cx="8.5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="15.5" cy="12" r="1"/><circle cx="8.5" cy="16" r="1"/><circle cx="12" cy="16" r="1"/><circle cx="15.5" cy="16" r="1"/></svg>',
+  code: '<svg viewBox="0 0 24 24"><path d="M8 6 2 12l6 6"/><path d="M16 6l6 6-6 6"/></svg>',
+  utensils: '<svg viewBox="0 0 24 24"><line x1="8" y1="2" x2="8" y2="22"/><path d="M5 2v7a3 3 0 0 0 6 0V2"/><path d="M17 2c-2 0-3 2.5-3 5.5S15 12 17 12s3-2 3-4.5S19 2 17 2Z"/><line x1="17" y1="12" x2="17" y2="22"/></svg>',
+  heartPulse: '<svg viewBox="0 0 24 24"><path d="M12 21s-7-4.4-9.5-8.8C.7 8.7 2.4 5 6 5c2 0 3.5 1.2 4 2.8C10.5 6.2 12 5 14 5c3.6 0 5.3 3.7 3.5 7.2C19 16.6 12 21 12 21Z"/><path d="M4 12h3l2-3 2 5 2-4h4"/></svg>',
+  plane: '<svg viewBox="0 0 24 24"><path d="M3 13l18-8-8 18-2-7-8-3Z"/></svg>',
+  table: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="9" y1="10" x2="9" y2="20"/></svg>',
+  fileText: '<svg viewBox="0 0 24 24"><path d="M6 2h9l5 5v15H6Z"/><line x1="9" y1="13" x2="16" y2="13"/><line x1="9" y1="17" x2="16" y2="17"/></svg>',
+  lightbulb: '<svg viewBox="0 0 24 24"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 .9 1 1.6V16h5v-.5c0-.7.4-1.2 1-1.6A6 6 0 0 0 12 3Z"/></svg>',
+  mic: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg>',
+  helpCircle: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 4.8 1c0 1.5-2.3 1.8-2.3 3.5"/><circle cx="12" cy="17" r="0.4" fill="currentColor" stroke="none"/></svg>'
+};
+// PRELOADER
+window.addEventListener('load', () => {
+  setTimeout(() => {
+    const p = document.getElementById('preloader');
+    if (p) {
+      p.classList.add('hidden');
+      setTimeout(() => p.remove(), 500);
+    }
+  }, 5000);
+});
+// ------------------------------ 1. Data model & storage ---------------------------------
+const STORAGE_KEY  = 'maryambot_data';
+const THEME_KEY    = 'maryambot_theme';
+const MEMORY_KEY   = 'maryambot_memory';
+
+let appData = loadData();
+let currentChat = null;
+let memory = loadMemory();
+let fileContext = null; // { filename, text } — set after a file/image upload, cleared on new chat
+
+function loadData(){
+  try{
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if(raw){
+      const parsed = JSON.parse(raw);
+      if(parsed && Array.isArray(parsed.chats)) return parsed;
+    }
+  }catch(e){ console.warn('Corrupt storage, resetting.', e); }
+  return { chats: [], activeChatId: null };
+}
+function saveData(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(appData)); }
+
+function loadMemory(){
+  try{
+    const raw = localStorage.getItem(MEMORY_KEY);
+    if(raw) return JSON.parse(raw);
+  }catch(e){}
+  return { name:'', language:'Hinglish', interests:'' };
+}
+function saveMemory(){ localStorage.setItem(MEMORY_KEY, JSON.stringify(memory)); }
+
+function todayStr(){ return new Date().toISOString().slice(0,10); }
+function prettyDate(iso){
+  const d = new Date(iso + 'T00:00:00');
+  const today = new Date();
+  if(d.toDateString() === today.toDateString()) return 'Today';
+  return d.toLocaleDateString(undefined, { month:'short', day:'numeric' });
+}
+function timeNow(){ return new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}); }
+
+// DOM refs
+const sidebar         = document.getElementById('sidebar');
+const sidebarBackdrop = document.getElementById('sidebarBackdrop');
+const chatList        = document.getElementById('chatList');
+const newChatBtn      = document.getElementById('newChatBtn');
+const hamburgerBtn    = document.getElementById('hamburgerBtn');
+const chatWrap        = document.getElementById('chatWrap');
+const chatInner       = document.getElementById('chatInner');
+const emptyState      = document.getElementById('emptyState');
+const chatTitleHeader = document.getElementById('chatTitleHeader');
+const userInput       = document.getElementById('userInput');
+const sendBtn         = document.getElementById('sendBtn');
+const micBtn          = document.getElementById('micBtn');
+const attachBtn       = document.getElementById('attachBtn');
+const searchBtn       = document.getElementById('searchBtn');
+const themeToggle     = document.getElementById('themeToggle');
+const downloadBtn     = document.getElementById('downloadBtn');
+const deleteChatBtn   = document.getElementById('deleteChatBtn');
+const toast           = document.getElementById('toast');
+const fileInputDoc    = document.getElementById('fileInputDoc');
+const fileInputImage  = document.getElementById('fileInputImage');
+const filePreview     = document.getElementById('filePreview');
+const filePreviewText = document.getElementById('filePreviewText');
+const filePreviewRemove = document.getElementById('filePreviewRemove');
+
+function showToast(msg, duration=3000){
+  toast.textContent = msg;
+  toast.classList.add('show');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(()=> toast.classList.remove('show'), duration);
+}
+
+// ------------------------------- 3. Theme + mobile sidebar --------------------------------
+function applyTheme(mode){
+  document.body.classList.toggle('light', mode === 'light');
+  themeToggle.innerHTML = mode === 'light' ? ICONS.sun : ICONS.moon;
+  localStorage.setItem(THEME_KEY, mode);
+}
+applyTheme(localStorage.getItem(THEME_KEY) || 'dark');
+themeToggle.addEventListener('click', () => {
+  applyTheme(document.body.classList.contains('light') ? 'dark' : 'light');
+});
+
+function openSidebarMobile(){ sidebar.classList.add('open'); sidebarBackdrop.classList.add('show'); }
+function closeSidebarMobile(){ sidebar.classList.remove('open'); sidebarBackdrop.classList.remove('show'); }
+hamburgerBtn.addEventListener('click', () => {
+  sidebar.classList.contains('open') ? closeSidebarMobile() : openSidebarMobile();
+});
+sidebarBackdrop.addEventListener('click', closeSidebarMobile);
+
+// ------------------------------ 2. Chat management -------------------------------
+function pruneEmptyChats(){
+  appData.chats = appData.chats.filter(c => c.messages && c.messages.length > 0);
+}
+function startNewChatDraft(){
+  pruneEmptyChats();
+  currentChat = { id: 'chat_' + Date.now(), title: 'New Chat', date: todayStr(), messages: [] };
+  appData.activeChatId = currentChat.id;
+  fileContext = null;
+  updateFilePreview();
+  saveData();
+  renderChatMessages();
+  renderSidebar();
+}
+function switchChat(id){
+  const chat = appData.chats.find(c => c.id === id);
+  if(!chat) return;
+  currentChat = chat;
+  appData.activeChatId = id;
+  fileContext = null;
+  updateFilePreview();
+  saveData();
+  renderChatMessages();
+  renderSidebar();
+  closeSidebarMobile();
+}
+function deleteChatById(id){
+  appData.chats = appData.chats.filter(c => c.id !== id);
+  if(appData.activeChatId === id){
+    if(appData.chats.length > 0){
+      currentChat = appData.chats[0];
+      appData.activeChatId = currentChat.id;
+      renderChatMessages();
+    } else {
+      startNewChatDraft();
+    }
+  }
+  saveData();
+  renderSidebar();
+}
+newChatBtn.addEventListener('click', () => { startNewChatDraft(); closeSidebarMobile(); });
+deleteChatBtn.addEventListener('click', () => {
+  if(!currentChat || currentChat.messages.length === 0){
+    showToast('Ye chat khaali hai, delete karne ko kuch nahi.'); return;
+  }
+  if(!confirm('Ye poori chat delete karni hai? Ye undo nahi ho sakta.')) return;
+  deleteChatById(currentChat.id);
+  showToast('Chat delete ho gayi.');
+});
+
+// -------- copy an entire chat's transcript to the clipboard --------
+function copyChatToClipboard(chat){
+  let text = `MARYAM'S BOT — Chat\nTitle: ${chat.title}\nDate: ${chat.date}\n${'='.repeat(40)}\n`;
+  chat.messages.forEach(m => {
+    const who = m.role === 'user' ? 'You' : "Maryam's Bot";
+    text += `[${m.time}] ${who}: ${m.content}\n`;
+  });
+  navigator.clipboard.writeText(text).then(() => {
+    showToast('📋 Chat copied to clipboard!');
+  }).catch(() => {
+    showToast('Clipboard access fail ho gaya.');
+  });
+}
+
+// -------- inline rename of a chat title (Enter = save, click outside/Esc = cancel) --------
+function startInlineRename(chat, titleEl){
+  let finished = false;
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'chat-item-title-input';
+  input.value = chat.title;
+  input.addEventListener('click', e => e.stopPropagation());
+  input.addEventListener('mousedown', e => e.stopPropagation());
+  titleEl.replaceWith(input);
+  input.focus();
+  input.select();
+
+  function finish(save){
+    if(finished) return;
+    finished = true;
+    if(save){
+      const newTitle = input.value.trim();
+      if(newTitle){
+        chat.title = newTitle;
+        saveData();
+        if(currentChat && currentChat.id === chat.id) chatTitleHeader.textContent = newTitle;
+      }
+    }
+    renderSidebar();
+  }
+  input.addEventListener('keydown', e => {
+    if(e.key === 'Enter'){ e.preventDefault(); finish(true); }
+    else if(e.key === 'Escape'){ e.preventDefault(); finish(false); }
+  });
+  input.addEventListener('blur', () => finish(false));
+}
+
+function renderSidebar(){
+  chatList.innerHTML = '';
+  const sorted = [...appData.chats].sort((a,b) => {
+    const ta = parseInt(a.id.replace('chat_','')) || 0;
+    const tb = parseInt(b.id.replace('chat_','')) || 0;
+    return tb - ta;
+  });
+  if(sorted.length === 0){
+    chatList.innerHTML = `<div class="chat-list-empty">Koi purani chat nahi hai.<br>"New Chat" dabao shuru karne ke liye!</div>`;
+    return;
+  }
+  sorted.forEach(chat => {
+    const item = document.createElement('div');
+    item.className = 'chat-item' + (chat.id === appData.activeChatId ? ' active' : '');
+    item.innerHTML = `
+      <span class="chat-item-icon">${ICONS.messageCircle}</span>
+      <div class="chat-item-text">
+        <div class="chat-item-title"></div>
+        <div class="chat-item-date"></div>
+      </div>
+      <div class="chat-item-actions">
+        <button class="chat-action-btn chat-edit-btn" title="Rename chat">${ICONS.edit}</button>
+        <button class="chat-action-btn chat-copy-btn" title="Copy chat">${ICONS.copy}</button>
+        <button class="chat-action-btn chat-delete-btn" title="Delete chat">${ICONS.trash}</button>
+      </div>
+    `;
+    const titleEl = item.querySelector('.chat-item-title');
+    titleEl.textContent = chat.title;
+    item.querySelector('.chat-item-date').textContent = prettyDate(chat.date);
+    item.addEventListener('click', () => switchChat(chat.id));
+    item.querySelector('.chat-delete-btn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      if(!confirm('Ye chat delete karni hai?')) return;
+      deleteChatById(chat.id);
+      showToast('Chat delete ho gayi.');
+    });
+    item.querySelector('.chat-copy-btn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      copyChatToClipboard(chat);
+    });
+    item.querySelector('.chat-edit-btn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      startInlineRename(chat, titleEl);
+    });
+    chatList.appendChild(item);
+  });
+}
+
+// ------------------------------ 4. Message rendering -------------------------------
+function escapeHtml(str){
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+function formatText(text){
+  let safe = escapeHtml(text);
+  safe = safe.replace(/`([^`]+)`/g, '<code>$1</code>');
+  safe = safe.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  return safe;
+}
+function renderChatMessages(){
+  chatInner.innerHTML = '';
+  chatTitleHeader.textContent = (currentChat && currentChat.messages.length > 0) ? currentChat.title : "Maryam's Bot";
+  if(!currentChat || currentChat.messages.length === 0){
+    chatInner.appendChild(emptyState);
+    emptyState.style.display = 'flex';
+    return;
+  }
+  currentChat.messages.forEach(m => appendMessageEl(m.role, m.content, m.time));
+  chatWrap.scrollTop = chatWrap.scrollHeight;
+}
+
+// opts.noCopyBtn = true suppresses the copy button (used for the transient typing indicator)
+function appendMessageEl(role, content, time, opts){
+  opts = opts || {};
+  const msgEl = document.createElement('div');
+  msgEl.className = `msg ${role}`;
+  const avatar = document.createElement('div');
+  avatar.className = 'avatar';
+  avatar.innerHTML = role === 'user' ? ICONS.user : ICONS.gem;
+  const bubbleWrap = document.createElement('div');
+  bubbleWrap.className = 'bubble-wrap';
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  bubble.innerHTML = formatText(content);
+  const metaEl = document.createElement('div');
+  metaEl.className = 'msg-meta';
+  metaEl.textContent = time || timeNow();
+  bubbleWrap.appendChild(bubble);
+  bubbleWrap.appendChild(metaEl);
+
+  if(role === 'bot' && !opts.noCopyBtn){
+    const copyBtn = document.createElement('button');
+    copyBtn.className = 'msg-copy-btn';
+    copyBtn.title = 'Copy response';
+    copyBtn.innerHTML = ICONS.copy;
+    copyBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const textToCopy = bubble.textContent;
+      navigator.clipboard.writeText(textToCopy).then(() => {
+        showToast('📋 Response copied!');
+        copyBtn.style.transform = 'scale(1.1)';
+        setTimeout(() => { copyBtn.style.transform = 'scale(1)'; }, 150);
+      }).catch(() => showToast('Clipboard access fail ho gaya.'));
+    });
+    bubbleWrap.appendChild(copyBtn);
+  }
+
+  msgEl.appendChild(avatar);
+  msgEl.appendChild(bubbleWrap);
+  chatInner.appendChild(msgEl);
+  chatWrap.scrollTop = chatWrap.scrollHeight;
+  return { msgEl, bubble, avatar };
+}
+
+// Typing indicator whose label text escalates the longer we wait, per FIX 1.
+function showTypingIndicator(){
+  const { msgEl, bubble, avatar } = appendMessageEl('bot', '', null, { noCopyBtn:true });
+  avatar.classList.add('thinking');
+
+  const label = document.createElement('div');
+  label.className = 'typing-label';
+  label.textContent = 'Soch raha hoon...';
+
+  const dots = document.createElement('div');
+  dots.className = 'typing-dots';
+  dots.innerHTML = '<span></span><span></span><span></span>';
+
+  bubble.innerHTML = '';
+  bubble.appendChild(label);
+  bubble.appendChild(dots);
+
+  const startedAt = Date.now();
+  const labelTimer = setInterval(() => {
+    const elapsedSec = (Date.now() - startedAt) / 1000;
+    if(elapsedSec >= 30) label.textContent = 'Bada response aa raha hai, thoda wait karo...';
+    else if(elapsedSec >= 10) label.textContent = 'Deep thinking...';
+  }, 1000);
+
+  return {
+    msgEl, bubble, avatar,
+    stop(){ clearInterval(labelTimer); }
+  };
+}
+
+function typeOutText(bubbleEl, fullText, onDone){
+  let i = 0;
+  const speed = fullText.length > 400 ? 4 : 12;
+  const raw = fullText;
+  function step(){
+    i += 2;
+    bubbleEl.innerHTML = formatText(raw.slice(0, i));
+    chatWrap.scrollTop = chatWrap.scrollHeight;
+    if(i < raw.length){ requestAnimationFrame(() => setTimeout(step, speed)); }
+    else { bubbleEl.innerHTML = formatText(raw); if(onDone) onDone(); }
+  }
+  step();
+}
+
+// ------------------------------ 6. Sending messages + context injection --------------------------------
+function buildContextMessage(){
+  let parts = [];
+  if(memory.name || memory.interests || (memory.language && memory.language !== 'Hinglish')){
+    let memLines = [];
+    if(memory.name) memLines.push(`Name: ${memory.name}`);
+    if(memory.language) memLines.push(`Preferred reply language/style: ${memory.language}`);
+    if(memory.interests) memLines.push(`Interests: ${memory.interests}`);
+    parts.push(`[USER MEMORY — use naturally where relevant, don't just repeat it back]\n${memLines.join('\n')}`);
+  }
+  if(fileContext){
+    const trimmed = fileContext.text.length > 6000 ? fileContext.text.slice(0, 6000) + '\n...[truncated]' : fileContext.text;
+    parts.push(`[UPLOADED FILE: ${fileContext.filename}]\n${trimmed}`);
+  }
+  if(parts.length === 0) return null;
+  return { role:'user', content: parts.join('\n\n') };
+}
+
+// auto-detect "my name is X" / "mera naam X hai" and save to memory
+function autoDetectMemory(text){
+  const patterns = [
+    /my name is ([a-zA-Z ]{2,30})/i,
+    /mera naam ([a-zA-Z ]{2,30}) hai/i,
+    /i am ([a-zA-Z]{2,20}) and/i
+  ];
+  for(const p of patterns){
+    const m = text.match(p);
+    if(m && m[1]){
+      const name = m[1].trim();
+      if(name && name.toLowerCase() !== memory.name.toLowerCase()){
+        memory.name = name;
+        saveMemory();
+        showToast(`Yaad rakh liya — aapka naam "${name}" hai!`);
+      }
+      break;
+    }
+  }
+}
+
+// ---- FIX 1: robust /api/chat call with a 120s AbortController timeout,
+// one automatic retry on timeout, and progress toasts at 30s / 60s. ----
+async function callChatApi(payload, attempt){
+  attempt = attempt || 1;
+  const controller = new AbortController();
+  const TIMEOUT_MS = 120000; // 120 seconds
+  const timeoutId = setTimeout(() => controller.abort(), TIMEOUT_MS);
+
+  const toast30 = setTimeout(() => {
+    showToast('🤔 Soch raha hoon, thoda time lagega... bada response generate ho raha hai!', 4000);
+  }, 30000);
+  const toast60 = setTimeout(() => {
+    showToast('⏳ Abhi bhi kaam kar raha hoon... ruko zara!', 4000);
+  }, 60000);
+
+  try{
+    const res = await fetch('/api/chat', {
+      method:'POST',
+      headers:{ 'Content-Type':'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller.signal
+    });
+    const data = await res.json().catch(() => ({}));
+    return { res, data };
+  } catch(err){
+    if(err.name === 'AbortError'){
+      if(attempt === 1){
+        showToast('🔄 Retry kar raha hoon...', 3000);
+        return callChatApi(payload, 2);
+      }
+      const timeoutErr = new Error('TIMEOUT');
+      timeoutErr.isTimeout = true;
+      throw timeoutErr;
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+    clearTimeout(toast30);
+    clearTimeout(toast60);
+  }
+}
+
+async function sendMessage(text){
+  const trimmed = text.trim();
+  if(!trimmed) return;
+
+  if(handleEasterEggsAndShortcuts(trimmed)) { userInput.value=''; autoGrow(); return; }
+
+  autoDetectMemory(trimmed);
+
+  if(!currentChat) startNewChatDraft();
+
+  const isFirstMessage = currentChat.messages.length === 0;
+  const alreadyInList = appData.chats.some(c => c.id === currentChat.id);
+  if(isFirstMessage){
+    currentChat.title = trimmed.length > 40 ? trimmed.slice(0, 40) + '…' : trimmed;
+  }
+  if(!alreadyInList){ appData.chats.push(currentChat); }
+
+  const userMsg = { role:'user', content: trimmed, time: timeNow() };
+  currentChat.messages.push(userMsg);
+  appData.activeChatId = currentChat.id;
+  saveData();
+
+  if(emptyState.parentElement) emptyState.remove();
+  appendMessageEl('user', trimmed, userMsg.time);
+  chatTitleHeader.textContent = currentChat.title;
+  renderSidebar();
+
+  userInput.value = '';
+  autoGrow();
+  sendBtn.disabled = true;
+
+  const contextMsg = buildContextMessage();
+  const realHistory = currentChat.messages.slice(0, -1);
+  const historyForApi = contextMsg ? [contextMsg, ...realHistory] : realHistory;
+  const typingEl = showTypingIndicator();
+
+  try{
+    const { res, data } = await callChatApi({ message: trimmed, history: historyForApi });
+    typingEl.stop();
+    typingEl.msgEl.remove();
+
+    if(!res.ok){
+      const errMsg = data.error || 'Kuch masla ho gaya, dubara try karo.';
+      const botMsg = { role:'bot', content:`⚠ ${errMsg}`, time: timeNow() };
+      currentChat.messages.push(botMsg);
+      appendMessageEl('bot', botMsg.content, botMsg.time);
+      saveData();
+      return;
+    }
+    const { bubble } = appendMessageEl('bot', '');
+    typeOutText(bubble, data.reply, () => {
+      currentChat.messages.push({ role:'bot', content: data.reply, time: timeNow() });
+      saveData();
+    });
+  } catch(err){
+    typingEl.stop();
+    typingEl.msgEl.remove();
+    let errText;
+    if(err && err.isTimeout){
+      errText = '⚠ Ollama ne time par jawab nahi diya (timeout), retry ke baad bhi. Dubara try karo.';
+    } else {
+      errText = '⚠ Server se connect nahi ho paaya. Check karo ke Flask backend chal raha hai (python app.py) aur Ollama bhi chal raha ho.';
+    }
+    currentChat.messages.push({ role:'bot', content: errText, time: timeNow() });
+    appendMessageEl('bot', errText);
+    saveData();
+  } finally {
+    sendBtn.disabled = false;
+  }
+}
+
+sendBtn.addEventListener('click', () => sendMessage(userInput.value));
+userInput.addEventListener('keydown', (e) => {
+  if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); sendMessage(userInput.value); }
+});
+document.addEventListener('click', (e) => {
+  if(e.target.classList.contains('chip')){ sendMessage(e.target.dataset.msg); }
+});
+function autoGrow(){
+  userInput.style.height = 'auto';
+  userInput.style.height = Math.min(userInput.scrollHeight, 130) + 'px';
+}
+userInput.addEventListener('input', autoGrow);
+
+// ------------------------------ 5. Voice input ---------------------------------
+let recognition = null;
+let isListening = false;
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+if(SpeechRecognition){
+  recognition = new SpeechRecognition();
+  recognition.continuous = false;
+  recognition.interimResults = false;
+  recognition.lang = 'en-IN';
+  recognition.onresult = (event) => {
+    const transcript = event.results[0][0].transcript;
+    userInput.value += (userInput.value ? ' ' : '') + transcript;
+    autoGrow();
+  };
+  recognition.onerror = () => showToast('Voice input mein masla hua, dubara try karo.');
+  recognition.onend = () => { isListening = false; micBtn.classList.remove('listening'); };
+  micBtn.addEventListener('click', () => {
+    if(isListening){ recognition.stop(); }
+    else { recognition.start(); isListening = true; micBtn.classList.add('listening'); showToast('Sun raha hoon... bolo!'); }
+  });
+} else {
+  micBtn.addEventListener('click', () => showToast('Ye browser voice input support nahi karta. Chrome try karo.'));
+}
+
+// ------------------------------- Download & memory modal wiring -----------------------------------
+downloadBtn.addEventListener('click', () => {
+  if(!currentChat || currentChat.messages.length === 0){ showToast('Chat khaali hai, download karne ko kuch nahi!'); return; }
+  let content = `MARYAM'S BOT — Chat Export\nTitle: ${currentChat.title}\nDate: ${currentChat.date}\n${'='.repeat(40)}\n\n`;
+  currentChat.messages.forEach(m => {
+    const who = m.role === 'user' ? 'You' : "Maryam's Bot";
+    content += `[${m.time}] ${who}:\n${m.content}\n\n`;
+  });
+  const blob = new Blob([content], { type:'text/plain' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `maryambot-chat-${currentChat.id}.txt`; a.click();
+  URL.revokeObjectURL(url);
+  showToast('Chat downloaded!');
+});
+
+// ============================================================================
+// 7. FILE UPLOAD (txt / pdf / docx) + IMAGE OCR
+// ============================================================================
+attachBtn.addEventListener('click', () => fileInputDoc.click());
+
+function updateFilePreview(){
+  if(fileContext){
+    filePreviewText.textContent = `${fileContext.filename} attached — ask me anything about it`;
+    filePreview.classList.add('show');
+  } else {
+    filePreview.classList.remove('show');
+  }
+}
+filePreviewRemove.addEventListener('click', () => { fileContext = null; updateFilePreview(); showToast('File context removed.'); });
+
+async function readTxtFile(file){
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Text file read nahi ho payi.'));
+    reader.readAsText(file);
+  });
+}
+async function readPdfFile(file){
+  if(typeof pdfjsLib === 'undefined') throw new Error('PDF reader library load nahi hui (internet check karo).');
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  const arrayBuffer = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+  let fullText = '';
+  const maxPages = Math.min(pdf.numPages, 30); // cap for very large PDFs
+  for(let i = 1; i <= maxPages; i++){
+    const page = await pdf.getPage(i);
+    const content = await page.getTextContent();
+    fullText += content.items.map(it => it.str).join(' ') + '\n\n';
+  }
+  return fullText;
+}
+async function readDocxFile(file){
+  if(typeof mammoth === 'undefined') throw new Error('DOCX reader library load nahi hui (internet check karo).');
+  const arrayBuffer = await file.arrayBuffer();
+  const result = await mammoth.extractRawText({ arrayBuffer });
+  return result.value;
+}
+async function readImageOcr(file){
+  if(typeof Tesseract === 'undefined') throw new Error('OCR library load nahi hui (internet check karo).');
+  showToast('Image scan ho rahi hai (OCR)... thoda time lagega.', 5000);
+  const { data } = await Tesseract.recognize(file, 'eng');
+  return data.text;
+}
+
+fileInputDoc.addEventListener('change', async () => {
+  const file = fileInputDoc.files[0];
+  if(!file) return;
+  const name = file.name.toLowerCase();
+  try{
+    let text = '';
+    if(name.endsWith('.txt')) text = await readTxtFile(file);
+    else if(name.endsWith('.pdf')) text = await readPdfFile(file);
+    else if(name.endsWith('.docx')) text = await readDocxFile(file);
+    else { showToast('Sirf .txt, .pdf, .docx support hain.'); return; }
+
+    if(!text || !text.trim()){ showToast('File se koi text extract nahi hua.'); return; }
+
+    fileContext = { filename: file.name, text: text.trim() };
+    updateFilePreview();
+    showToast(`"${file.name}" load ho gayi. Ab poocho — jaise "summarize this file".`);
+  } catch(err){
+    showToast(err.message);
+  } finally {
+    fileInputDoc.value = '';
+  }
+});
+
+fileInputImage.addEventListener('change', async () => {
+  const file = fileInputImage.files[0];
+  if(!file) return;
+  try{
+    const text = await readImageOcr(file);
+    if(!text || !text.trim()){
+      showToast('Image mein koi readable text nahi mila. (Note: gemma2:2b text-only model hai, isliye sirf OCR se text nikalta hoon, image ko "dekh" nahi sakta.)');
+      return;
+    }
+    fileContext = { filename: file.name + ' (OCR text)', text: text.trim() };
+    updateFilePreview();
+    showToast('Image se text nikal liya. Ab poocho — jaise "explain this" ya "translate this".');
+  } catch(err){
+    showToast(err.message);
+  } finally {
+    fileInputImage.value = '';
+  }
+});
+
+// ============================================================================
+// 8. WEB SEARCH — DuckDuckGo Instant Answer API via JSONP (no API key needed)
+// ============================================================================
+function duckDuckGoSearch(query){
+  return new Promise((resolve, reject) => {
+    const callbackName = 'ddgCallback_' + Date.now();
+    const timeoutId = setTimeout(() => {
+      delete window[callbackName];
+      reject(new Error('Search request timeout ho gaya.'));
+    }, 8000);
+
+    window[callbackName] = function(data){
+      clearTimeout(timeoutId);
+      resolve(data);
+      delete window[callbackName];
+      script.remove();
+    };
+    const script = document.createElement('script');
+    script.src = `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1&callback=${callbackName}`;
+    script.onerror = () => { clearTimeout(timeoutId); reject(new Error('Search request fail ho gayi.')); };
+    document.body.appendChild(script);
+  });
+}
+
+searchBtn.addEventListener('click', async () => {
+  const query = userInput.value.trim();
+  if(!query){ showToast('Pehle search query type karo, phir search button dabao.'); return; }
+
+  if(!currentChat) startNewChatDraft();
+  if(emptyState.parentElement) emptyState.remove();
+
+  appendMessageEl('user', `Search: ${query}`, timeNow());
+  const typingEl = showTypingIndicator();
+  userInput.value = '';
+  autoGrow();
+
+  try{
+    const data = await duckDuckGoSearch(query);
+    typingEl.stop();
+    typingEl.msgEl.remove();
+    let resultText = '';
+    if(data.AbstractText){
+      resultText += `${data.AbstractText}\n\n`;
+      if(data.AbstractURL) resultText += `Source: ${data.AbstractURL}\n\n`;
+    }
+    if(data.RelatedTopics && data.RelatedTopics.length){
+      const topics = data.RelatedTopics.filter(t => t.Text).slice(0, 4);
+      if(topics.length){
+        resultText += 'Related:\n';
+        topics.forEach(t => { resultText += `• ${t.Text}\n`; });
+      }
+    }
+    if(!resultText.trim()){
+      resultText = `Koi direct instant answer nahi mila "${query}" ke liye. Poore results ke liye DuckDuckGo khol raha hoon.`;
+      window.open(`https://duckduckgo.com/?q=${encodeURIComponent(query)}`, '_blank');
+    }
+    const { bubble } = appendMessageEl('bot', '');
+    typeOutText(bubble, resultText.trim());
+  } catch(err){
+    typingEl.stop();
+    typingEl.msgEl.remove();
+    appendMessageEl('bot', `⚠ Search fail ho gayi: ${err.message}\nDuckDuckGo seedha khol raha hoon.`);
+    window.open(`https://duckduckgo.com/?q=${encodeURIComponent(query)}`, '_blank');
+  }
+});
+
+// ============================================================================
+// 9. FEATURE GRID + MEMORY MODAL
+// ============================================================================
+const FEATURES = [
+  { icon:'plus', title:'New Chat', desc:'Start fresh', action:() => { startNewChatDraft(); closeAllModals(); } },
+  { icon:'clock', title:'Chat History', desc:'See saved chats', action:() => { closeAllModals(); openSidebarMobile(); } },
+  { icon:'search', title:'Web Search', desc:'Search DuckDuckGo', action:() => { closeAllModals(); userInput.focus(); showToast('Query type karo, phir search button dabao.'); } },
+  { icon:'spark', title:'Memory', desc:'Name, language, interests', action:() => { closeAllModals(); openMemoryModal(); } },
+  { icon:'folder', title:'Upload File', desc:'.txt / .pdf / .docx', action:() => { closeAllModals(); fileInputDoc.click(); } },
+  { icon:'scan', title:'Image OCR', desc:'Extract text from image', action:() => { closeAllModals(); fileInputImage.click(); } },
+  { icon:'palette', title:'Image Generation', desc:'Coming soon with Stable Diffusion', action:() => { closeAllModals(); showToast('Image generation coming soon with Stable Diffusion!'); } },
+  { icon:'penLine', title:'Writing', desc:'Essay, email, story', action:() => insertTemplate('Write a ') },
+  { icon:'languages', title:'Translation', desc:'Urdu, English, Hindi, Arabic', action:() => insertTemplate('Translate this to Urdu: ') },
+  { icon:'bookOpen', title:'Study Help', desc:'Explain + MCQs', action:() => insertTemplate('Explain this topic simply and give me 5 MCQs: ') },
+  { icon:'calculator', title:'Math', desc:'Step-by-step solutions', action:() => insertTemplate('Solve step-by-step: ') },
+  { icon:'code', title:'Coding', desc:'Write, debug, explain', action:() => insertTemplate('Write code for: ') },
+  { icon:'utensils', title:'Recipes', desc:'Ingredients + steps', action:() => insertTemplate('Give me a recipe for ') },
+  { icon:'heartPulse', title:'Diet & Health', desc:'Meal plans, exercise', action:() => insertTemplate('Create a simple diet and exercise plan for ') },
+  { icon:'plane', title:'Travel Planning', desc:'Itinerary + budget', action:() => insertTemplate('Plan a trip itinerary for ') },
+  { icon:'table', title:'Tables & Lists', desc:'Organize information', action:() => insertTemplate('Organize this into a table: ') },
+  { icon:'fileText', title:'Summary', desc:'Bullet-point summaries', action:() => insertTemplate('Summarize the following into bullet points: ') },
+  { icon:'lightbulb', title:'Ideas', desc:'YouTube, business, projects', action:() => insertTemplate('Give me 5 creative ideas for ') },
+  { icon:'mic', title:'Voice Input', desc:'Speak instead of typing', action:() => { closeAllModals(); micBtn.click(); } },
+  { icon:'helpCircle', title:'General Help', desc:'Ask me anything', action:() => { closeAllModals(); userInput.focus(); } },
+];
+
+function insertTemplate(template){
+  closeAllModals();
+  userInput.value = template;
+  autoGrow();
+  userInput.focus();
+  userInput.selectionStart = userInput.selectionEnd = userInput.value.length;
+}
+
+const featureGrid = document.getElementById('featureGrid');
+FEATURES.forEach(f => {
+  const card = document.createElement('div');
+  card.className = 'feature-card';
+  card.innerHTML = `<span class="fi">${ICONS[f.icon]}</span><span class="ft">${f.title}</span><span class="fd">${f.desc}</span>`;
+  card.addEventListener('click', f.action);
+  featureGrid.appendChild(card);
+});
+
+const featureMenuBtn = document.getElementById('featureMenuBtn');
+const featureModalBackdrop = document.getElementById('featureModalBackdrop');
+const featureModalClose = document.getElementById('featureModalClose');
+const memoryBtn = document.getElementById('memoryBtn');
+const memoryModalBackdrop = document.getElementById('memoryModalBackdrop');
+const memoryModalClose = document.getElementById('memoryModalClose');
+const memName = document.getElementById('memName');
+const memLanguage = document.getElementById('memLanguage');
+const memInterests = document.getElementById('memInterests');
+const memorySaveBtn = document.getElementById('memorySaveBtn');
+const memoryClearBtn = document.getElementById('memoryClearBtn');
+
+function closeAllModals(){
+  featureModalBackdrop.classList.remove('show');
+  memoryModalBackdrop.classList.remove('show');
+}
+featureMenuBtn.addEventListener('click', () => featureModalBackdrop.classList.add('show'));
+featureModalClose.addEventListener('click', closeAllModals);
+featureModalBackdrop.addEventListener('click', (e) => { if(e.target === featureModalBackdrop) closeAllModals(); });
+
+function openMemoryModal(){
+  memName.value = memory.name || '';
+  memLanguage.value = memory.language || 'Hinglish';
+  memInterests.value = memory.interests || '';
+  memoryModalBackdrop.classList.add('show');
+}
+memoryBtn.addEventListener('click', openMemoryModal);
+memoryModalClose.addEventListener('click', closeAllModals);
+memoryModalBackdrop.addEventListener('click', (e) => { if(e.target === memoryModalBackdrop) closeAllModals(); });
+
+memorySaveBtn.addEventListener('click', () => {
+  memory = { name: memName.value.trim(), language: memLanguage.value, interests: memInterests.value.trim() };
+  saveMemory();
+  closeAllModals();
+  showToast('Memory saved!');
+});
+memoryClearBtn.addEventListener('click', () => {
+  if(!confirm('Poori memory clear karni hai?')) return;
+  memory = { name:'', language:'Hinglish', interests:'' };
+  saveMemory();
+  closeAllModals();
+  showToast('Memory cleared.');
+});
+
+// ============================================================================
+// 10. EASTER EGGS  +  quick keyword shortcuts
+// Returns true if the message was fully handled here (no need to call the API)
+// ============================================================================
+
+// FIX 2: "who made you" style questions are answered locally — bypassing Ollama
+// entirely — with a fixed creator bio. Matched case-insensitively as substrings.
+const CREATOR_TRIGGERS = [
+  'who made you',
+  'who created you',
+  'who programmed you',
+  'who developed you',
+  'who is your creator',
+  'who built you',
+  'kisne banaya',
+  'kisne program kiya',
+  'tumhe kisne banaya',
+  'tumhara creator kaun hai',
+  'apna creator batao',
+  'who are you made by',
+  'tell me about your creator',
+  'who coded you'
+];
+
+const CREATOR_REPLY = `Mujhe Maryam Mubashar ne banaya hai! 💗✨
+
+Maryam ek 17-year-old Full Stack Web Developer hain Pakistan se — self-taught, passionate, aur dark mode ki deewani! 👩‍💻
+
+🌟 Quick Facts About My Creator:
+• 📍 Location: Pakistan
+• 💻 Skills: HTML, CSS, JavaScript, Laravel, PHP, MySQL, Python, Git
+• 🚀 6+ Live Projects on Vercel
+• 🎨 Design Style: Premium, Dark Mode, Gold Accents
+• 🧠 Self-taught — no formal degree, pure passion!
+
+🌐 Portfolio: https://maryam-s-portfolio-flax.vercel.app
+🐙 GitHub: webdevelopers464-cmyk
+📧 Email: webdevelopers464@gmail.com
+
+Agar aapko bhi aisa chatbot banana hai — Maryam se zaroor contact karein! 😊`;
+
+function handleEasterEggsAndShortcuts(text){
+  const lower = text.toLowerCase();
+
+  if(CREATOR_TRIGGERS.some(trigger => lower.includes(trigger))){
+    appendCannedBotReply(CREATOR_REPLY, 'About my creator');
+    return true;
+  }
+  if(lower.includes('sudo make me a sandwich')){
+    showToast('Sandwich delivered! (jk, main sirf ek chatbot hoon)');
+    return true;
+  }
+  if(lower.includes('matrix')){
+    activateMatrixRain();
+    return true;
+  }
+  return false;
+}
+
+function appendCannedBotReply(text, titleOverride){
+  if(!currentChat) startNewChatDraft();
+  const isFirstMessage = currentChat.messages.length === 0;
+  if(isFirstMessage) currentChat.title = titleOverride || text.slice(0, 40);
+  if(!appData.chats.some(c => c.id === currentChat.id)) appData.chats.push(currentChat);
+  if(emptyState.parentElement) emptyState.remove();
+  const botMsg = { role:'bot', content: text, time: timeNow() };
+  currentChat.messages.push(botMsg);
+  appendMessageEl('bot', text, botMsg.time);
+  appData.activeChatId = currentChat.id;
+  saveData();
+  renderSidebar();
+}
+
+const matrixCanvas = document.getElementById('matrixCanvas');
+const mctx = matrixCanvas.getContext('2d');
+let matrixInterval = null;
+function activateMatrixRain(){
+  matrixCanvas.width = window.innerWidth;
+  matrixCanvas.height = window.innerHeight;
+  matrixCanvas.classList.add('active');
+  showToast('Matrix mode activated...');
+  const chars = 'アイウエオカキクケコサシスセソ01マリヤム';
+  const fontSize = 16;
+  const columns = Math.floor(matrixCanvas.width / fontSize);
+  const drops = new Array(columns).fill(1);
+  clearInterval(matrixInterval);
+  matrixInterval = setInterval(() => {
+    mctx.fillStyle = 'rgba(8,11,18,0.08)';
+    mctx.fillRect(0, 0, matrixCanvas.width, matrixCanvas.height);
+    mctx.fillStyle = '#c9a668';
+    mctx.font = fontSize + 'px monospace';
+    drops.forEach((y, i) => {
+      const char = chars[Math.floor(Math.random() * chars.length)];
+      mctx.fillText(char, i * fontSize, y * fontSize);
+      if(y * fontSize > matrixCanvas.height && Math.random() > 0.975) drops[i] = 0;
+      drops[i]++;
+    });
+  }, 45);
+  setTimeout(() => {
+    matrixCanvas.classList.remove('active');
+    clearInterval(matrixInterval);
+    mctx.clearRect(0, 0, matrixCanvas.width, matrixCanvas.height);
+  }, 5000);
+}
+
+const konamiCode = ['ArrowUp','ArrowUp','ArrowDown','ArrowDown','ArrowLeft','ArrowRight','ArrowLeft','ArrowRight','b','a'];
+let konamiIndex = 0;
+document.addEventListener('keydown', (e) => {
+  const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if(key === konamiCode[konamiIndex]){
+    konamiIndex++;
+    if(konamiIndex === konamiCode.length){
+      fireConfetti();
+      showToast('Konami code activated! You found the secret.');
+      konamiIndex = 0;
+    }
+  } else { konamiIndex = 0; }
+});
+
+const confettiCanvas = document.getElementById('confettiCanvas');
+const cctx = confettiCanvas.getContext('2d');
+function fireConfetti(){
+  confettiCanvas.width = window.innerWidth;
+  confettiCanvas.height = window.innerHeight;
+  const colors = ['#c9a668', '#ecd39c', '#3fd6a0', '#e8695a', '#e3b34c'];
+  const particles = Array.from({length: 140}, () => ({
+    x: confettiCanvas.width / 2, y: confettiCanvas.height / 2,
+    vx: (Math.random() - 0.5) * 14, vy: (Math.random() - 1.2) * 14,
+    size: Math.random() * 6 + 3, color: colors[Math.floor(Math.random() * colors.length)],
+    rotation: Math.random() * 360, gravity: 0.28
+  }));
+  let frame = 0;
+  function animate(){
+    cctx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+    particles.forEach(p => {
+      p.vy += p.gravity; p.x += p.vx; p.y += p.vy; p.rotation += 6;
+      cctx.save(); cctx.translate(p.x, p.y); cctx.rotate(p.rotation * Math.PI / 180);
+      cctx.fillStyle = p.color; cctx.fillRect(-p.size/2, -p.size/2, p.size, p.size); cctx.restore();
+    });
+    frame++;
+    if(frame < 110) requestAnimationFrame(animate);
+    else cctx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+  }
+  animate();
+}
+
+window.addEventListener('resize', () => {
+  matrixCanvas.width = window.innerWidth; matrixCanvas.height = window.innerHeight;
+  confettiCanvas.width = window.innerWidth; confettiCanvas.height = window.innerHeight;
+});
+
+// ------------------------------ App init ---------------------------------
+function initApp(){
+  pruneEmptyChats();
+  if(appData.activeChatId){
+    const found = appData.chats.find(c => c.id === appData.activeChatId);
+    if(found){ currentChat = found; } else { startNewChatDraft(); return; }
+  } else if(appData.chats.length > 0){
+    currentChat = appData.chats[0];
+    appData.activeChatId = currentChat.id;
+  } else {
+    startNewChatDraft();
+    return;
+  }
+  saveData();
+  renderChatMessages();
+  renderSidebar();
+  updateFilePreview();
+}
+initApp();
+</script>
+</body>
+</html>
